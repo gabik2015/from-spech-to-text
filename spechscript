@@ -1,0 +1,75 @@
+import json
+import time
+import subprocess
+from queue import Queue
+librarys = ["keyboard", "PyAudio", "pyautogui", "pyperclip", "vosk"]
+for library in librarys:
+    subprocess.run(["pip", "install", library])
+
+
+import keyboard
+import pyaudio
+import pyautogui
+import pyperclip
+import threading
+from vosk import Model, KaldiRecognizer
+
+
+running = False
+timesn = 0
+last_n_time = 0
+
+model = Model("vosk-model-small-ru-0.22")
+rec = KaldiRecognizer(model, 16000, )
+
+
+text_queue = Queue()
+
+def paste_text():
+    while True:
+        text = text_queue.get()
+        if text:
+            pyperclip.copy(text)
+            pyautogui.hotkey("ctrl", "v")
+
+threading.Thread(target=paste_text, daemon=True).start()
+
+p = pyaudio.PyAudio()
+stream = p.open(format=pyaudio.paInt16,
+                channels=1,
+                rate=16000,
+                input=True,
+                frames_per_buffer=2000)
+stream.start_stream()
+
+print("Listening...")
+
+last = ""
+while True:
+    if keyboard.is_pressed("n"):
+        now = time.time()
+
+        if now - last_n_time > 0.5:
+            timesn = 0
+
+        timesn += 1
+        last_n_time = now
+
+        while keyboard.is_pressed("n"):
+            time.sleep(0.01)
+
+        if timesn == 3:
+            timesn = 0
+            running = not running
+
+    if running:
+        data = stream.read(2000, exception_on_overflow=False)
+        if rec.AcceptWaveform(data):
+            text = json.loads(rec.Result())["text"] + " "
+            if text:
+                text_queue.put(text)
+        else:
+            partial = json.loads(rec.PartialResult())["partial"]
+            if partial and partial != last:
+                print(">>", partial)
+                last = partial
